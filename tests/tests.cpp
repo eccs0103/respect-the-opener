@@ -231,6 +231,7 @@ public:
 		Notes(home, shy);
 		Returns(home);
 		Threads();
+		Waiting();
 		Children(self);
 		DestroyWindow(home);
 		DestroyWindow(shy);
@@ -470,6 +471,48 @@ private:
 		HMODULE module = nullptr;
 		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(Keeper::Inner(L"kernelbase.dll", "CreateProcessAsUserW", CreateProcessAsUserW)), &module);
 		Report::Check("a program start is seen where every way of starting ends", module == GetModuleHandleW(L"kernelbase.dll"));
+	}
+
+	// A program can open something on a second thread while the thread of its window waits, as Qt does. With any COM mode and a small stack.
+	static void Waiting()
+	{
+		struct Job
+		{
+			std::function<void()> work;
+			DWORD mode;
+		};
+		HWND window = Sample::Show(L"A program that waits", false, 300, 300);
+		Keeper::executeOriginal = [](SHELLEXECUTEINFOW*) -> BOOL { return TRUE; };
+		auto execute = [](LPCWSTR file) { SHELLEXECUTEINFOW request = {}; request.cbSize = sizeof(request); request.lpFile = file; Keeper::Execute(&request); };
+		const std::vector<std::pair<std::string, std::function<void()>>> ways = {
+			{ "opens a link", [&execute] { execute(L"https://example.com/"); } },
+			{ "opens a link in quotes", [&execute] { execute(L"\"https://example.com/\""); } },
+			{ "opens a Store app", [&execute] { execute(L"ms-settings:"); } },
+			{ "opens a file", [&execute] { execute(L"C:\\page.html"); } },
+			{ "starts a browser", [] { Request::Extend(nullptr, L"reuser.exe https://example.com/", 0, nullptr); } },
+			{ "gets the mod while it runs", [] { Launch::Windows(); } } };
+		for (const auto& [name, work] : ways)
+		{
+			bool good = true;
+			for (DWORD mode : { static_cast<DWORD>(COINIT_APARTMENTTHREADED), static_cast<DWORD>(COINIT_MULTITHREADED), static_cast<DWORD>(MAXDWORD) })
+			{
+				Job job = { work, mode };
+				HANDLE thread = CreateThread(nullptr, 65536, [](LPVOID state) -> DWORD
+				{
+					const Job& job = *static_cast<Job*>(state);
+					if (job.mode != MAXDWORD) CoInitializeEx(nullptr, job.mode);
+					job.work();
+					if (job.mode != MAXDWORD) CoUninitialize();
+					return 0;
+				}, &job, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+				bool ended = WaitForSingleObject(thread, 2000) == WAIT_OBJECT_0;
+				good = good && ended;
+				while (!ended) { Clock::Wait(10); ended = WaitForSingleObject(thread, 0) == WAIT_OBJECT_0; }
+				CloseHandle(thread);
+			}
+			Report::Check("a program whose window waits " + name + ": it does not freeze", good);
+		}
+		DestroyWindow(window);
 	}
 
 	enum class Answer

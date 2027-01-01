@@ -1,3 +1,6 @@
+## 1.0.8 (01.01.2027)
+- Fixed Telegram and other programs that froze when you clicked a link in them.
+
 ## 1.0.7 (01.01.2027)
 - Fixed a link that became a tab on another desktop when a program opened it through Windows, as most programs do.
 - Fixed links from programs that run on Node.js, such as extensions of Visual Studio Code: they open in a new window again.
