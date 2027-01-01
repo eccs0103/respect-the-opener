@@ -1,3 +1,7 @@
+## 1.0.7 (01.01.2027)
+- Fixed a link that became a tab on another desktop when a program opened it through Windows, as most programs do.
+- Fixed links from programs that run on Node.js, such as extensions of Visual Studio Code: they open in a new window again.
+
 ## 1.0.6 (01.01.2027)
 - A window that comes back from the tray no longer goes to the place its program was started from.
 - A tool that shows a window of another program no longer moves it.

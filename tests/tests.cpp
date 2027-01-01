@@ -1,6 +1,7 @@
 // "run" tries the code of the mod on windows of this program, without Windhawk.
 // "real" tries the installed mod on Edge, a folder, Calculator and Paint.
 #include <windows.h>
+#include <shlwapi.h>
 
 #include <chrono>
 #include <cstdarg>
@@ -30,6 +31,19 @@ public:
 	}
 };
 
+// The browser of Windows is reuser.exe too.
+class Browser
+{
+public:
+	static HRESULT WINAPI Query(ASSOCF flags, ASSOCSTR kind, LPCWSTR scheme, LPCWSTR verb, LPWSTR text, DWORD* size)
+	{
+		if (wcscmp(scheme, L"https") != 0) return AssocQueryStringW(flags, kind, scheme, verb, text, size);
+		wcscpy_s(text, *size, kind == ASSOCSTR_COMMAND ? L"\"C:\\My browser\\reuser.exe\" --single-argument %1" : L"C:\\My browser\\reuser.exe");
+		return S_OK;
+	}
+};
+
+#define AssocQueryStringW Browser::Query
 #define Wh_GetStringSetting Settings::Get
 #define Wh_FreeStringSetting Settings::Free
 #define private public
@@ -472,6 +486,27 @@ private:
 		return result.find(L"reuser.exe\" --new-window ") != std::wstring::npos && result.size() == command.size() + wcslen(L" --new-window") ? Answer::extended : Answer::broken;
 	}
 
+	inline static std::wstring asked;
+
+	// What Windows is asked to open when a program opens this, as "file|parameters".
+	static std::wstring Click(LPCWSTR file, LPCWSTR verb = nullptr, LPCWSTR parameters = nullptr)
+	{
+		asked.clear();
+		Keeper::executeOriginal = [](SHELLEXECUTEINFOW* request) -> BOOL
+		{
+			asked += std::wstring(request->lpFile) + L"|" + (request->lpParameters != nullptr ? request->lpParameters : L"");
+			request->hInstApp = reinterpret_cast<HINSTANCE>(42);
+			return TRUE;
+		};
+		SHELLEXECUTEINFOW request = {};
+		request.cbSize = sizeof(request);
+		request.lpFile = file;
+		request.lpVerb = verb;
+		request.lpParameters = parameters;
+		bool good = Keeper::Execute(&request) && request.lpFile == file && request.lpParameters == parameters && request.hInstApp == reinterpret_cast<HINSTANCE>(42);
+		return good ? asked : L"broken";
+	}
+
 	// The environment of the new program is its parent's, or a list of its own in wide or narrow letters.
 	static bool IsLeftAlone(const std::wstring& command)
 	{
@@ -496,9 +531,15 @@ private:
 			const std::string place = away ? "its window is elsewhere" : "its window is here";
 			Child host(reuser + L" host " + (away ? L"away" : L"here") + L" --type=test", DETACHED_PROCESS);
 			Clock::Wait(700);
-			Opener::Pass(nullptr);
-			ShowWindow(front, SW_HIDE);
+			Desks::Send(front, Desks::Viewed());
+			Clock::Wait(150);
+			Opener::Pass(front);
 			Report::Check(place + ", you click a link: " + (away ? "new window" : "a tab is fine"), Ask(reuser + L" --single-argument https://example.com/") == (away ? Answer::extended : Answer::stays));
+			const std::wstring link = L"https://example.com/?a=%1&b=2", direct = L"C:\\My browser\\reuser.exe|--single-argument " + link;
+			Report::Check(place + ", a program opens a link through Windows: " + (away ? "the browser is started directly" : "Windows does it"), Click(link.c_str()) == (away ? direct : link + L"|") && Click(link.c_str(), L"open") == (away ? direct : link + L"|"));
+			const std::wstring quoted = Quote(link);
+			Report::Check(place + ", Visual Studio Code opens a link, in quotes: " + (away ? "the browser is started directly" : "Windows does it"), Click(quoted.c_str(), L"open") == (away ? direct : quoted + L"|"));
+			Report::Check(place + ", anything but a plain web link goes to Windows", Click(L"https://example.com/\" --option") == L"https://example.com/\" --option|" && Click(L"mailto:a@example.com") == L"mailto:a@example.com|" && Click(L"C:\\file.txt") == L"C:\\file.txt|" && Click(link.c_str(), L"runas") == link + L"|");
 			Report::Check(place + ", no link in the command: the command stays", Ask(reuser + L" --profile=x") == Answer::stays);
 			Desks::Send(front, *Desks::Other());
 			ShowWindow(front, SW_SHOWNOACTIVATE);
@@ -506,6 +547,9 @@ private:
 			Opener::Pass(front);
 			Report::Check(place + ", a script elsewhere opens a link: new window", Ask(reuser + L" https://example.com/") == Answer::extended);
 			Report::Check(place + ", it runs as Node.js: the command stays", IsLeftAlone(reuser + L" cli.js file.txt"));
+			SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", L"1");
+			Report::Check(place + ", a Node.js program elsewhere opens a link: new window", Ask(reuser + L" https://example.com/") == Answer::extended);
+			SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", nullptr);
 			host.Kill();
 			Clock::Wait(100);
 		}
