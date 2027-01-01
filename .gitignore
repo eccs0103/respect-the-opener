@@ -1,0 +1,16 @@
+# Build output
+build
+
+# Editors / IDE
+.idea
+.cache
+
+# My personal / temporary files
+.*
+!.gitignore
+!.gitattributes
+!.editorconfig
+!.vscode
+.vscode/*
+!.vscode/extensions.json
+!.vscode/tasks.json

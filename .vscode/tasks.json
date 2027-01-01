@@ -1,0 +1,27 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Build and test",
+			"type": "process",
+			"command": "pwsh",
+			"args": ["-NoProfile", "-File", "${workspaceFolder}/tests/run.ps1"],
+			"group": {
+				"kind": "test",
+				"isDefault": true
+			},
+			"problemMatcher": {
+				"base": "$gcc",
+				"fileLocation": "autoDetect"
+			}
+		},
+		{
+			"label": "Test the installed mod on real programs",
+			"type": "process",
+			"command": "pwsh",
+			"args": ["-NoProfile", "-File", "${workspaceFolder}/tests/run.ps1", "-Real"],
+			"group": "test",
+			"problemMatcher": []
+		}
+	]
+}
