@@ -215,6 +215,8 @@ public:
 		Openers(home, shy);
 		Stores(home);
 		Notes(home, shy);
+		Returns(home);
+		Threads();
 		Children(self);
 		DestroyWindow(home);
 		DestroyWindow(shy);
@@ -339,6 +341,7 @@ private:
 
 	static void Openers(HWND home, HWND shy)
 	{
+		Opener::Pass(nullptr);
 		Launch::opened = true;
 		Launch::opener = nullptr;
 		Note::Leave(shy, home);
@@ -419,6 +422,42 @@ private:
 		DestroyWindow(first);
 	}
 
+	// A window that was open before is shown again, when the program runs for long and while it still starts.
+	static void Returns(HWND home)
+	{
+		const ULONGLONG begin = Launch::begin;
+		for (bool starting : { false, true })
+		{
+			Launch::begin = starting ? GetTickCount64() : GetTickCount64() - 3600000;
+			Launch::opener = home;
+			Launch::opened = true;
+			HWND window = Open(L"", SW_SHOWNOACTIVATE);
+			Report::Check(std::string(starting ? "a starting program" : "a program that runs for long") + " opens a window beside its opener", Window::IsAway(window));
+			ShowWindow(window, SW_HIDE);
+			Report::Check(starting ? "it hides and shows the window while it starts: the window stays there" : "you call the window back from the tray: it comes to you", Launch::Home(window) == (starting ? home : nullptr));
+			DestroyWindow(window);
+		}
+		Launch::begin = begin;
+		HWND other = Window::List([](HWND window) { return Window::Process(window) != GetCurrentProcessId() && !IsWindowVisible(window) && Window::IsOwn(window); }).front();
+		Report::Check("a hidden window of another program is not placed", !Keeper::IsOpening(other));
+		Keeper::consoling = true;
+		Report::Check("a console window is placed, though it names the program inside it", Keeper::IsOpening(other));
+		Keeper::consoling = false;
+	}
+
+	static void Threads()
+	{
+		for (int round = 0; round < 3; round++)
+		{
+			Keeper::Follow([] {});
+			Clock::Wait(50);
+		}
+		Report::Check("finished threads do not pile up", Keeper::decisions.size() == 1);
+		HMODULE module = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(Keeper::Inner(L"kernelbase.dll", "CreateProcessAsUserW", CreateProcessAsUserW)), &module);
+		Report::Check("a program start is seen where every way of starting ends", module == GetModuleHandleW(L"kernelbase.dll"));
+	}
+
 	enum class Answer
 	{
 		stays,
@@ -426,11 +465,20 @@ private:
 		broken
 	};
 
-	static Answer Ask(const std::wstring& command)
+	static Answer Ask(const std::wstring& command, DWORD flags = 0, LPCVOID environment = nullptr)
 	{
-		std::wstring result = Request::Extend(nullptr, command.c_str());
+		std::wstring result = Request::Extend(nullptr, command.c_str(), flags, environment);
 		if (result.empty()) return Answer::stays;
 		return result.find(L"reuser.exe\" --new-window ") != std::wstring::npos && result.size() == command.size() + wcslen(L" --new-window") ? Answer::extended : Answer::broken;
+	}
+
+	// The environment of the new program is its parent's, or a list of its own in wide or narrow letters.
+	static bool IsLeftAlone(const std::wstring& command)
+	{
+		SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", L"1");
+		bool inherited = Ask(command) == Answer::stays, replaced = Ask(command, CREATE_UNICODE_ENVIRONMENT, L"A=1\0B=2\0") == Answer::extended;
+		SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", nullptr);
+		return inherited && replaced && Ask(command, CREATE_UNICODE_ENVIRONMENT, L"A=1\0ELECTRON_RUN_AS_NODE=1\0") == Answer::stays && Ask(command, 0, "A=1\0ELECTRON_RUN_AS_NODE=1\0") == Answer::stays && Ask(command, 0, "A=1\0") == Answer::extended;
 	}
 
 	// reuser.exe is a copy of this program, because the mod compares the names of programs.
@@ -457,11 +505,12 @@ private:
 			Clock::Wait(150);
 			Opener::Pass(front);
 			Report::Check(place + ", a script elsewhere opens a link: new window", Ask(reuser + L" https://example.com/") == Answer::extended);
+			Report::Check(place + ", it runs as Node.js: the command stays", IsLeftAlone(reuser + L" cli.js file.txt"));
 			host.Kill();
 			Clock::Wait(100);
 		}
 		Opener::Pass(nullptr);
-		Report::Check("a program that is not listed is left alone", Request::Extend(nullptr, L"notepad.exe file.txt").empty() && Request::Extend(L"C:\\x\\notepad.exe", nullptr).empty() && Request::Extend(nullptr, L"").empty());
+		Report::Check("a program that is not listed is left alone", Request::Extend(nullptr, L"notepad.exe file.txt", 0, nullptr).empty() && Request::Extend(L"C:\\x\\notepad.exe", nullptr, 0, nullptr).empty() && Request::Extend(nullptr, L"", 0, nullptr).empty());
 		DestroyWindow(front);
 	}
 };

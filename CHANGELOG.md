@@ -1,3 +1,10 @@
+## 1.0.6 (01.01.2027)
+- A window that comes back from the tray no longer goes to the place its program was started from.
+- A tool that shows a window of another program no longer moves it.
+- Fixed the command `code` in Git Bash while every window of Visual Studio Code is on another desktop.
+- A link or a file that a program opens for another user account is now seen too.
+- Windows Terminal and apps from the Microsoft Store no longer collect finished threads.
+
 ## 1.0.5 (01.01.2027)
 - The description in Windhawk now shows a moving picture of what the mod does, and it names Firefox and one more limit.
 
