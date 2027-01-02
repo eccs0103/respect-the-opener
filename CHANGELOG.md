@@ -1,3 +1,11 @@
+## 1.0.9 (01.01.2027)
+- A link you click in a program that runs as administrator opens on your desktop too. The browser starts with your normal rights.
+- A window you call with a program's hotkey opens in front of you, not where the program was started.
+- A new window on another desktop no longer leaves you without an active window, so your typing is not lost.
+- A link is no longer affected by another version of your browser, such as Edge Beta.
+- Programs that open windows on several threads can no longer crash because of the mod.
+- A restricted program no longer starts the browser with its own rights.
+
 ## 1.0.8 (01.01.2027)
 - Fixed Telegram and other programs that froze when you clicked a link in them.
 

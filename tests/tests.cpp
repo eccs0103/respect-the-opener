@@ -232,6 +232,7 @@ public:
 		Returns(home);
 		Threads();
 		Waiting();
+		Together();
 		Children(self);
 		DestroyWindow(home);
 		DestroyWindow(shy);
@@ -346,6 +347,7 @@ private:
 				Clock::Wait(250, [window, away, &intruded] { intruded |= away && (Sample::IsSeen(window) || GetForegroundWindow() == window); });
 				bool good = IsWindowVisible(window) && Window::IsAway(window) == away && MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == screens[screen];
 				Report::Check(std::string("opener ") + (away ? "elsewhere" : "here") + ", screen " + std::to_string(screen + 1) + ", " + way.name, good && !intruded);
+				if (away) Report::Check(std::string("opener elsewhere, screen ") + std::to_string(screen + 1) + ", " + way.name + ": your typing still goes to a window", GetForegroundWindow() != nullptr);
 				DestroyWindow(window);
 				Clock::Wait(20);
 			}
@@ -473,6 +475,35 @@ private:
 		Report::Check("a program start is seen where every way of starting ends", module == GetModuleHandleW(L"kernelbase.dll"));
 	}
 
+	// Windows on several threads share what the mod knows about the program.
+	static void Together()
+	{
+		Launch::told = Window::List([](HWND window) { return Window::Process(window) == GetCurrentProcessId(); });
+		std::vector<std::thread> threads;
+		for (int thread = 0; thread < 8; thread++) threads.emplace_back([]
+		{
+			HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, nullptr, nullptr);
+			for (int round = 0; round < 50; round++)
+			{
+				Launch::opened = false;
+				Launch::Finish(window);
+			}
+			DestroyWindow(window);
+		});
+		for (std::thread& thread : threads) thread.join();
+		Report::Check("windows on several threads open at the same time", Launch::opened);
+		Opener::Pass(nullptr);
+		Report::Check("a normal program has normal rights", Explorer::Rights() == 0);
+		wchar_t self[MAX_PATH] = {};
+		GetModuleFileNameW(nullptr, self, ARRAYSIZE(self));
+		HWND front = Sample::Show(L"A program that runs as administrator", false, 300, 300);
+		Note::Leave(GetShellWindow(), front, L"." + Programs::Name());
+		Report::Check("a browser that Explorer starts for an administrator finds who asked, once", Explorer::Take() == front && !Explorer::Take().has_value());
+		Report::Check("Explorer starts a program for an administrator", Explorer::Start(self, L"chain --type=test", front));
+		Explorer::Take();
+		DestroyWindow(front);
+	}
+
 	// A program can open something on a second thread while the thread of its window waits, as Qt does. With any COM mode and a small stack.
 	static void Waiting()
 	{
@@ -562,7 +593,7 @@ private:
 	// reuser.exe is a copy of this program, because the mod compares the names of programs.
 	static void Children(const std::wstring& self)
 	{
-		const std::wstring copy = self.substr(0, self.rfind(L'\\') + 1) + L"reuser.exe", reuser = Quote(copy);
+		const std::wstring copy = self.substr(0, self.rfind(L'\\') + 1) + L"reuser.exe", reuser = Quote(copy), folder = self.substr(0, self.rfind(L'\\') + 1) + L"twin", twin = folder + L"\\reuser.exe";
 		CopyFileW(self.c_str(), copy.c_str(), FALSE);
 		HWND front = Sample::Show(L"A program with a window", true, 300, 300);
 		Opener::Pass(front);
@@ -578,11 +609,14 @@ private:
 			Clock::Wait(150);
 			Opener::Pass(front);
 			Report::Check(place + ", you click a link: " + (away ? "new window" : "a tab is fine"), Ask(reuser + L" --single-argument https://example.com/") == (away ? Answer::extended : Answer::stays));
-			const std::wstring link = L"https://example.com/?a=%1&b=2", direct = L"C:\\My browser\\reuser.exe|--single-argument " + link;
+			const std::wstring link = L"https://example.com/?a=%1&b=2", direct = L"C:\\My browser\\reuser.exe|--new-window --single-argument " + link;
 			Report::Check(place + ", a program opens a link through Windows: " + (away ? "the browser is started directly" : "Windows does it"), Click(link.c_str()) == (away ? direct : link + L"|") && Click(link.c_str(), L"open") == (away ? direct : link + L"|"));
 			const std::wstring quoted = Quote(link);
 			Report::Check(place + ", Visual Studio Code opens a link, in quotes: " + (away ? "the browser is started directly" : "Windows does it"), Click(quoted.c_str(), L"open") == (away ? direct : quoted + L"|"));
 			Report::Check(place + ", anything but a plain web link goes to Windows", Click(L"https://example.com/\" --option") == L"https://example.com/\" --option|" && Click(L"mailto:a@example.com") == L"mailto:a@example.com|" && Click(L"C:\\file.txt") == L"C:\\file.txt|" && Click(link.c_str(), L"runas") == link + L"|");
+			CreateDirectoryW(folder.c_str(), nullptr);
+			CopyFileW(copy.c_str(), twin.c_str(), FALSE);
+			Report::Check(place + ", only another program with the same name runs: the command stays", Ask(Quote(twin) + L" https://example.com/") == Answer::stays && Request::Needed(twin).empty() && Request::Needed(copy).empty() != away);
 			Report::Check(place + ", no link in the command: the command stays", Ask(reuser + L" --profile=x") == Answer::stays);
 			Desks::Send(front, *Desks::Other());
 			ShowWindow(front, SW_SHOWNOACTIVATE);
