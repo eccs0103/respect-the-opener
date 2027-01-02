@@ -1,3 +1,6 @@
+## 1.0.10 (02.01.2027)
+- A link opens on your desktop also when only a web app of your browser, such as YouTube, is open there.
+
 ## 1.0.9 (01.01.2027)
 - A link you click in a program that runs as administrator opens on your desktop too. The browser starts with your normal rights.
 - A window you call with a program's hotkey opens in front of you, not where the program was started.

@@ -253,9 +253,10 @@ public:
 			Keeper::Host(GetDesktopWindow(), [] { return TRUE; });
 			return ENDED;
 		}
-		if (role != L"host") return std::nullopt;
+		if (role != L"host" && role != L"app") return std::nullopt;
 		Sample::Register(Sample::CLASS);
-		Sample::Show(L"Host", away, 300, 300);
+		HWND window = Sample::Show(L"Host", away, 300, 300);
+		if (role == L"app") Name(window, L"www.example.com-1A2B3C4D_abcdefghjkmnp!App");
 		Clock::Wait(20000);
 		return 0;
 	}
@@ -614,6 +615,14 @@ private:
 			const std::wstring quoted = Quote(link);
 			Report::Check(place + ", Visual Studio Code opens a link, in quotes: " + (away ? "the browser is started directly" : "Windows does it"), Click(quoted.c_str(), L"open") == (away ? direct : quoted + L"|"));
 			Report::Check(place + ", anything but a plain web link goes to Windows", Click(L"https://example.com/\" --option") == L"https://example.com/\" --option|" && Click(L"mailto:a@example.com") == L"mailto:a@example.com|" && Click(L"C:\\file.txt") == L"C:\\file.txt|" && Click(link.c_str(), L"runas") == link + L"|");
+			if (away)
+			{
+				Child app(reuser + L" app here --type=test", DETACHED_PROCESS);
+				Clock::Wait(700);
+				Report::Check(place + ", only its web app is here: new window", Ask(reuser + L" https://example.com/") == Answer::extended);
+				app.Kill();
+				Clock::Wait(100);
+			}
 			CreateDirectoryW(folder.c_str(), nullptr);
 			CopyFileW(copy.c_str(), twin.c_str(), FALSE);
 			Report::Check(place + ", only another program with the same name runs: the command stays", Ask(Quote(twin) + L" https://example.com/") == Answer::stays && Request::Needed(twin).empty() && Request::Needed(copy).empty() != away);
